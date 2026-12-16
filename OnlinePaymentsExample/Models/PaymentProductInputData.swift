@@ -17,7 +17,7 @@ class PaymentProductInputData {
     var paymentProduct: PaymentProduct!
     var accountOnFile: AccountOnFile!
     var tokenize = false
-    var errors = NSMutableArray()
+    var errors: [ValidationErrorMessage] = []
     var fieldValues: [String: String] = [:]
     let formatter = StringFormatter()
     var paymentRequest: PaymentRequest?
@@ -88,7 +88,7 @@ class PaymentProductInputData {
     }
 
     func fieldIsPartOfAccountOnFile(paymentProductFieldId: String) -> Bool {
-        return accountOnFile?.getValue(id: paymentProductFieldId) != nil
+        return !(accountOnFile?.getValue(id: paymentProductFieldId) ?? "").isEmpty
     }
 
     func fieldIsReadOnly(paymentProductFieldId: String) -> Bool {
@@ -103,26 +103,29 @@ class PaymentProductInputData {
         return paymentProduct.field(id: paymentProductFieldId)?.displayHints.mask
     }
 
-    func validateExcept(fieldNames exceptFieldNames: Set<String>) {
-        errors.removeAllObjects()
+    @discardableResult
+    func validate() -> Bool {
+        for field in paymentProduct.fields
+        where !fieldIsPartOfAccountOnFile(paymentProductFieldId: field.id) && unmaskedValue(forField: field.id).isEmpty {
+            setDefaultValue(for: field)
+        }
 
-        for field in paymentProduct.fields where !fieldIsPartOfAccountOnFile(paymentProductFieldId: field.id) {
-            if unmaskedValue(forField: field.id).isEmpty {
-                setDefaultValue(for: field)
-            }
-            
-            if exceptFieldNames.contains(field.id) {
-                continue
-            }
-            
-            let fieldValue = unmaskedValue(forField: field.id)
-            let validationErrors = field.validate(value: fieldValue)
-            errors.addObjects(from: validationErrors)
+        createPaymentRequest()
+
+        do {
+            let validationResult = try paymentRequest?.validate()
+            errors = validationResult?.errors ?? []
+
+            return validationResult?.isValid ?? false
+        } catch {
+            errors = []
+
+            return false
         }
     }
 
-    func validate() {
-        self.validateExcept(fieldNames: Set())
+    func errorMessage(forField paymentProductFieldId: String) -> String? {
+        return errors.first { $0.paymentProductFieldId == paymentProductFieldId }?.errorMessage
     }
 
     private func setDefaultValue(for field: PaymentProductField) {

@@ -253,10 +253,6 @@ class PaymentProductViewController: UITableViewController, UITextFieldDelegate,
                         row.isEnabled = false
                     }
                 }
-                if let cell = tableView.cellForRow(at: IndexPath(row: index, section: 0)) as? SwitchTableViewCell {
-                    updateSwitchCell(cell, row: row)
-                }
-
             } else if let row = row as? FormRowButton,
                       row.action == #selector(payButtonTapped),
                       let cell = tableView.cellForRow(at: IndexPath(row: index, section: 0)) as? ButtonTableViewCell {
@@ -365,11 +361,15 @@ class PaymentProductViewController: UITableViewController, UITextFieldDelegate,
         cell.accessoryType = row.showInfoButton ? .detailButton : .none
         cell.readonly = !row.isEnabled
         cell.field = row.field
+        cell.error = errorMessage(for: row)
+    }
 
-        let currentValue = row.field.text
-        let errors = row.paymentProductField.validate(value: currentValue)
-        
-        cell.error = errors.first?.errorMessage
+    func errorMessage(for row: FormRowTextField) -> String? {
+        guard validation else {
+            return nil
+        }
+
+        return inputData.errorMessage(forField: row.paymentProductField.id)
     }
 
     func cell(for row: FormRowTextField, tableView: UITableView) -> TextFieldTableViewCell {
@@ -539,17 +539,12 @@ class PaymentProductViewController: UITableViewController, UITextFieldDelegate,
             return height
         } else if row is FormRowButton {
             return 52
-        } else if let row = row as? FormRowTextField, validation {
-            let value = inputData.unmaskedValue(forField: row.paymentProductField.id)
-            let errors = row.paymentProductField.validate(value: value)
-            
-            if let error = errors.first {
-                return self.getTextFieldErrorRowHeight(
-                    tableView: tableView,
-                    row: row,
-                    error: error.errorMessage
-                )
-            }
+        } else if let row = row as? FormRowTextField, let error = errorMessage(for: row) {
+            return self.getTextFieldErrorRowHeight(
+                tableView: tableView,
+                row: row,
+                error: error
+            )
         } else if let row = row as? FormRowSwitch {
             return self.getSwitchRowHeight(tableView: tableView, row: row)
         }
@@ -829,47 +824,18 @@ class PaymentProductViewController: UITableViewController, UITextFieldDelegate,
     // MARK: - Button target methods
 
     @objc func payButtonTapped() {
-        var valid = false
-        inputData.validate()
-        
-        if inputData.errors.count == 0 {
-            inputData.createPaymentRequest()
-            
-            guard let paymenRequest = inputData.paymentRequest else {
-                validation = true
-                updateFormRows()
-                
-                return
-            }
-            
-            do {
-                let result = try paymenRequest.validate()
-                if result.isValid {
-                    valid = true
-                    paymentRequestTarget?.didSubmitPaymentRequest(paymentRequest: paymenRequest)
-                }
-            } catch {
-                valid = false
-            }
-        }
-        
-        if !valid {
+        guard inputData.validate(), let paymentRequest = inputData.paymentRequest else {
             validation = true
             updateFormRows()
+
+            return
         }
+
+        paymentRequestTarget?.didSubmitPaymentRequest(paymentRequest: paymentRequest)
     }
 
     @objc func cancelButtonTapped() {
         paymentRequestTarget?.didCancelPaymentRequest()
-    }
-
-    func updateSwitchCell(_ cell: SwitchTableViewCell, row: FormRowSwitch) {
-        guard let field = row.field else {
-            return
-        }
-
-        let value = inputData.unmaskedValue(forField: field.id)
-        let errors = field.validate(value: value)
     }
 
     func datePicker(_ datePicker: UIDatePicker, selectedNewDate date: Date) {
@@ -908,7 +874,6 @@ class PaymentProductViewController: UITableViewController, UITextFieldDelegate,
             if validation {
                 validateData()
             }
-            updateSwitchCell(cell, row: row)
         } else {
             inputData.tokenize = sender.isOn
         }
